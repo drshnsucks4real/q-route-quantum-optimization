@@ -191,9 +191,18 @@ class QAOASolver:
         for bitstring, count in result.counts.items():
             bits = self._bits(bitstring, len(variables))
             assignment = {var: bits[i] for i, var in enumerate(variables)}
-            route = builder.decode(assignment)
-            if route is None:
+            decoded = builder.decode(assignment)
+            if decoded is None:
                 continue
+            # The project's RouteQUBOBuilder.decode returns a validated
+            # CVRPSolution; accepting a plain route list keeps this adapter
+            # usable with simpler builder implementations as well.
+            if hasattr(decoded, "is_feasible"):
+                if not decoded.is_feasible or not decoded.routes:
+                    continue
+                route = list(decoded.routes[0])
+            else:
+                route = list(decoded)
             if capacity is not None and sum(demand[cid] for cid in route) > capacity:
                 continue
             valid_samples += int(count)
