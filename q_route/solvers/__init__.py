@@ -16,6 +16,7 @@ from q_route.solvers.classical import (
     BruteForceSolver,
     ORToolsCVRPSolver,
 )
+from q_route.solvers.quantum import QAOACVRPSolver
 
 __all__ = [
     "BaseCVRPSolver",
@@ -23,4 +24,5 @@ __all__ = [
     "NearestNeighborSolver",
     "BruteForceSolver",
     "ORToolsCVRPSolver",
+    "QAOACVRPSolver",
 ]
