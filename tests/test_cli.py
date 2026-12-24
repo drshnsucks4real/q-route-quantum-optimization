@@ -673,3 +673,24 @@ class TestCustomInstanceAndCostOptions:
         assert config.cost_per_distance == 1.0
         assert config.fixed_vehicle_cost == 0.0
         assert config.currency == "INR"
+
+
+def test_qaoa_solver_can_be_selected_for_one_vehicle():
+    instance = CVRPInstance(
+        name="qaoa-cli-test", depot=Depot(),
+        customers=[Customer(1, 1, 0, 2), Customer(2, 0, 1, 2)],
+        num_vehicles=1, vehicle_capacity=5,
+    )
+    solvers = get_solvers_to_run("qaoa", instance, 5)
+    assert list(solvers) == ["QAOA"]
+    assert solvers["QAOA"].config.reps == 1
+
+
+def test_qaoa_cli_rejects_single_vehicle_capacity_overflow():
+    instance = CVRPInstance(
+        name="qaoa-over-capacity", depot=Depot(),
+        customers=[Customer(1, 1, 0, 3), Customer(2, 0, 1, 3)],
+        num_vehicles=1, vehicle_capacity=5,
+    )
+    with pytest.raises(ValueError, match="fit in the single vehicle"):
+        get_solvers_to_run("qaoa", instance, 5)
