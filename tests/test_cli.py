@@ -33,6 +33,9 @@ from q_route.cli import (
     format_instance_summary,
     format_comparison_table,
     format_detailed_routes,
+    parse_depot_coordinates,
+    parse_customer_spec,
+    build_cost_config,
 )
 from q_route.env import CVRPGenerator, CVRPInstance, CVRPSolution, Customer, Depot
 from q_route.solvers import RandomFeasibleSolver
@@ -594,3 +597,79 @@ class TestIntegration:
             loaded = load_or_generate_instance(args)
             assert loaded.num_vehicles == 5
             assert loaded.vehicle_capacity == 400
+
+
+# =============================================================================
+# Custom Instance and Cost CLI Tests
+# =============================================================================
+
+class TestCustomInstanceAndCostOptions:
+    def test_parser_accepts_custom_depot_and_multiple_customers(self):
+        args = build_parser().parse_args([
+            "--depot", "5,6",
+            "--customer", "1,2,25",
+            "--customer", "3.5,4,40",
+            "--vehicles", "2",
+            "--capacity", "100",
+            "--solver", "nn",
+            "--cost-per-distance", "12.5",
+            "--fixed-vehicle-cost", "75",
+            "--currency", "INR",
+        ])
+        assert args.depot == (5.0, 6.0)
+        assert args.customer == [(1.0, 2.0, 25), (3.5, 4.0, 40)]
+        assert args.vehicles == 2
+        assert args.capacity == 100
+        assert args.cost_per_distance == 12.5
+        assert args.fixed_vehicle_cost == 75.0
+        assert args.currency == "INR"
+
+    def test_custom_instance_load_uses_coordinates_demands_and_fleet(self, monkeypatch):
+        args = argparse.Namespace(
+            file=None, random=None, customer=[(1.5, 2.5, 20), (4.0, 5.0, 30)],
+            depot=(8.0, 9.0), name="warehouse-run", vehicles=3,
+            capacity=100, layout="uniform", seed=7,
+        )
+        monkeypatch.setattr("sys.stdout", io.StringIO())
+        instance = load_or_generate_instance(args)
+        assert instance.name == "warehouse-run"
+        assert instance.depot.x == 8.0
+        assert instance.depot.y == 9.0
+        assert [(c.x, c.y, c.demand) for c in instance.customers] == [
+            (1.5, 2.5, 20), (4.0, 5.0, 30)
+        ]
+        assert instance.num_vehicles == 3
+        assert instance.vehicle_capacity == 100
+
+    def test_coordinate_parsers_reject_malformed_values(self):
+        with pytest.raises(argparse.ArgumentTypeError):
+            parse_depot_coordinates("1,2,3")
+        with pytest.raises(argparse.ArgumentTypeError):
+            parse_customer_spec("x,2,3")
+
+    def test_qaoa_solver_option_rejects_multi_vehicle_problem(self, monkeypatch):
+        instance = CVRPGenerator.from_original_baseline()
+        monkeypatch.setattr("sys.stdout", io.StringIO())
+        with pytest.raises(ValueError, match="one vehicle"):
+            get_solvers_to_run("qaoa", instance, 5)
+
+    def test_cost_table_displays_estimated_cost(self):
+        from q_route.cost import CostConfig
+        instance = CVRPGenerator.from_original_baseline()
+        solution = RandomFeasibleSolver(max_attempts=1000, seed=42).solve(instance)
+        table = format_comparison_table(
+            {"RandomFeasible": solution}, instance,
+            CostConfig(cost_per_distance=10, fixed_vehicle_cost=50, currency="INR"),
+        )
+        assert "Estimated Cost" in table
+        assert "INR" in table
+
+    def test_non_interactive_cost_defaults(self):
+        args = argparse.Namespace(
+            interactive=False, cost_per_distance=None,
+            fixed_vehicle_cost=None, currency=None,
+        )
+        config = build_cost_config(args)
+        assert config.cost_per_distance == 1.0
+        assert config.fixed_vehicle_cost == 0.0
+        assert config.currency == "INR"
