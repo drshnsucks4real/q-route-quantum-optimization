@@ -599,6 +599,7 @@ def format_instance_summary(instance: CVRPInstance) -> str:
         f"  Customers (N):     {instance.n_customers}\n"
         f"  Vehicles (M):      {instance.num_vehicles}\n"
         f"  Capacity/Vehicle:  {instance.vehicle_capacity}\n"
+        f"  Depot:             ({instance.depot.x:.2f}, {instance.depot.y:.2f})\n"
         f"  Total Demand:      {total_demand}\n"
         f"  Total Capacity:    {total_capacity}\n"
         f"  Excess Capacity:   {total_capacity - total_demand} ({gap_pct:.1f}%)\n"
