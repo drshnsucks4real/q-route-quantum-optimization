@@ -694,3 +694,34 @@ def test_qaoa_cli_rejects_single_vehicle_capacity_overflow():
     )
     with pytest.raises(ValueError, match="fit in the single vehicle"):
         get_solvers_to_run("qaoa", instance, 5)
+
+
+def test_interactive_manual_builder_accepts_custom_depot_and_customer_positions(monkeypatch):
+    answers = iter([
+        "2", "100",  # vehicles, capacity
+        "n", "10", "20",  # custom depot
+        "manual",  # input mode
+        "1,2,30", "4,5,40", "",  # two customers, then finish
+    ])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    monkeypatch.setattr("sys.stdout", io.StringIO())
+
+    instance = interactive_instance()
+    assert instance.num_vehicles == 2
+    assert instance.vehicle_capacity == 100
+    assert (instance.depot.x, instance.depot.y) == (10.0, 20.0)
+    assert [(c.x, c.y, c.demand) for c in instance.customers] == [
+        (1.0, 2.0, 30), (4.0, 5.0, 40)
+    ]
+
+
+def test_interactive_cost_prompts_accept_custom_cost_rates(monkeypatch):
+    answers = iter(["15.5", "80", "INR"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    config = build_cost_config(argparse.Namespace(
+        interactive=True, cost_per_distance=None,
+        fixed_vehicle_cost=None, currency=None,
+    ))
+    assert config.cost_per_distance == 15.5
+    assert config.fixed_vehicle_cost == 80.0
+    assert config.currency == "INR"
