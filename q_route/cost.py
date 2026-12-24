@@ -30,6 +30,7 @@ class CostConfig:
                 raise ValueError(f"{name} must be a finite, non-negative number")
         if not self.currency or not self.currency.strip():
             raise ValueError("currency must not be empty")
+        object.__setattr__(self, "currency", self.currency.strip())
 
 
 def calculate_solution_cost(
