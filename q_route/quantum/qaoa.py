@@ -176,7 +176,25 @@ class QAOASolver:
                       "shots": self.config.shots, "feasibility_evaluated": False},
         )
 
+    @staticmethod
+    def _decode_route_assignment(builder, assignment):
+        """Decode a one-hot permutation for the selected builder subset."""
+        n = builder.N_c
+        for customer_index in range(n):
+            if sum(assignment.get((customer_index, position), 0)
+                   for position in range(n)) != 1:
+                return None
+        route = []
+        for position in range(n):
+            chosen = [i for i in range(n)
+                      if assignment.get((i, position), 0) == 1]
+            if len(chosen) != 1:
+                return None
+            route.append(builder.customers[chosen[0]])
+        return route if len(set(route)) == n else None
+
     def solve_route(self, builder, capacity=None):
+        """Solve a single-route QUBO and filter samples by subset capacity."""
         Q, offset = builder.build_qubo()
         result = self.solve_qubo(Q, offset)
         variables = sorted({
@@ -185,25 +203,19 @@ class QAOASolver:
         })
         demand = {customer.id: customer.demand
                   for customer in builder.instance.customers}
+        max_capacity = (
+            builder.instance.vehicle_capacity if capacity is None else capacity
+        )
         best_route, best_assignment, best_energy = None, None, math.inf
         valid_samples = 0
 
         for bitstring, count in result.counts.items():
             bits = self._bits(bitstring, len(variables))
             assignment = {var: bits[i] for i, var in enumerate(variables)}
-            decoded = builder.decode(assignment)
-            if decoded is None:
+            route = self._decode_route_assignment(builder, assignment)
+            if route is None:
                 continue
-            # The project's RouteQUBOBuilder.decode returns a validated
-            # CVRPSolution; accepting a plain route list keeps this adapter
-            # usable with simpler builder implementations as well.
-            if hasattr(decoded, "is_feasible"):
-                if not decoded.is_feasible or not decoded.routes:
-                    continue
-                route = list(decoded.routes[0])
-            else:
-                route = list(decoded)
-            if capacity is not None and sum(demand[cid] for cid in route) > capacity:
+            if sum(demand[cid] for cid in route) > max_capacity:
                 continue
             valid_samples += int(count)
             energy = qubo_energy(Q, offset, assignment)
@@ -217,6 +229,8 @@ class QAOASolver:
             "feasible_sample_rate": valid_samples / result.total_samples
                 if result.total_samples else 0.0,
             "feasible_route": best_route,
+            "route_customer_ids": list(builder.customers),
+            "capacity_limit": max_capacity,
         })
         if best_route is not None:
             result.best_bits, result.best_energy = best_assignment, best_energy
