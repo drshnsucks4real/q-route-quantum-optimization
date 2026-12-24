@@ -143,3 +143,16 @@ def test_route_solver_supports_customer_subset_of_multi_vehicle_instance():
     assert result.metadata["feasible_route"] == [1, 2]
     assert result.metadata["route_customer_ids"] == [1, 2]
     assert result.valid_samples == 4
+
+
+def test_qaoa_cvrp_solver_adapter_returns_standard_solution():
+    pytest.importorskip("qiskit")
+    pytest.importorskip("qiskit_aer")
+    pytest.importorskip("scipy")
+    from q_route.solvers.quantum import QAOACVRPSolver
+    solution = QAOACVRPSolver(
+        QAOAConfig(reps=1, shots=64, maxiter=3, seed=11)
+    ).solve(tiny_instance())
+    assert solution.solver_name == "QAOA"
+    assert isinstance(solution.routes, list)
+    assert "feasible_sample_rate" in solution.metadata
