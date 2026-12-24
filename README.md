@@ -34,7 +34,7 @@ Python 3.10 or newer is recommended.
 ```bash
 python -m venv .venv
 # Windows:
-.venv\\Scripts\\activate
+.\.venv\Scripts\Activate.ps1
 # macOS/Linux:
 source .venv/bin/activate
 
