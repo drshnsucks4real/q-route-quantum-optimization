@@ -1,0 +1,1 @@
+Quantum solver lives in qaoa.py; optional deps are installed with the quantum extra.
