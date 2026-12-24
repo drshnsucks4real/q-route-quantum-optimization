@@ -1,7 +1,7 @@
 import pytest
 from q_route.env import Customer, Depot, CVRPInstance, validate_solution
 from q_route.solvers import NearestNeighborSolver
-from q_route.qubo.ising import qubo_to_ising, qubo_energy
+from q_route.qubo.ising import qubo_to_ising, qubo_energy, ising_to_pauli_terms
 from q_route.qubo.route_qubo import RouteQUBOBuilder
 from q_route.quantum.qaoa import QAOAConfig, QAOASolver
 
@@ -51,6 +51,13 @@ def test_route_qubo_uses_converter_key_convention_and_offset():
     assert isinstance(ising_offset, float)
     assert (0, 0) in Q
     assert any(isinstance(key[0], tuple) for key in Q)
+
+
+def test_pauli_labels_follow_qiskit_rightmost_qubit_zero_convention():
+    terms = ising_to_pauli_terms(2, {0: 1.0, 1: 2.0}, {(0, 1): 3.0}, 0.0)
+    assert ("IZ", 1.0) in terms
+    assert ("ZI", 2.0) in terms
+    assert ("ZZ", 3.0) in terms
 
 
 def test_qaoa_config_validation():
