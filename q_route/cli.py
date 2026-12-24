@@ -73,10 +73,11 @@ def build_parser() -> argparse.ArgumentParser:
         prog="q_route",
         description="Q-Route: Interactive CVRP solver with classical heuristics",
         epilog="Examples:\n"
-               "  python -m q_route                              # Interactive mode\n"
-               "  python -m q_route --random 10 --seed 42        # Quick random instance\n"
-               "  python -m q_route --file instance.json         # Load and solve\n"
-               "  python -m q_route --file instance.json --vehicles 3  # Override vehicles",
+               "  python -m q_route  # Interactive builder (manual customers by default)\n"
+               "  python -m q_route --random 10 --vehicles 3 --capacity 250\n"
+               "  python -m q_route --depot 0,0 --customer 2,4,100 --customer 5,2,150 --vehicles 2 --capacity 350\n"
+               "  python -m q_route --random 5 --solver ortools --cost-per-distance 12 --fixed-vehicle-cost 50\n"
+               "  python -m q_route --customer 1,0,2 --customer 0,2,2 --vehicles 1 --capacity 5 --solver qaoa",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
@@ -494,6 +495,15 @@ def load_or_generate_instance(args: argparse.Namespace) -> CVRPInstance:
             distribution=args.layout,
             seed=args.seed,
         )
+        depot_x, depot_y = getattr(args, "depot", None) or (0.0, 0.0)
+        instance = CVRPInstance(
+            name=getattr(args, "name", None) or instance.name,
+            depot=Depot(x=depot_x, y=depot_y),
+            customers=instance.customers,
+            num_vehicles=vehicles,
+            vehicle_capacity=capacity,
+            seed=args.seed,
+        )
         print(f"  ✅ Generated: {instance.name}")
         return instance
 
@@ -574,6 +584,10 @@ def format_instance_summary(instance: CVRPInstance) -> str:
     total_capacity = instance.num_vehicles * instance.vehicle_capacity
     gap_pct = ((total_capacity - total_demand) / total_capacity * 100) if total_capacity > 0 else 0
 
+    customer_lines = [
+        f"  C{customer.id}: ({customer.x:.2f}, {customer.y:.2f}), demand={customer.demand}"
+        for customer in instance.customers
+    ]
     return (
         f"\n📊 Instance Summary:\n"
         f"  Name:              {instance.name}\n"
@@ -582,7 +596,8 @@ def format_instance_summary(instance: CVRPInstance) -> str:
         f"  Capacity/Vehicle:  {instance.vehicle_capacity}\n"
         f"  Total Demand:      {total_demand}\n"
         f"  Total Capacity:    {total_capacity}\n"
-        f"  Excess Capacity:   {total_capacity - total_demand} ({gap_pct:.1f}%)"
+        f"  Excess Capacity:   {total_capacity - total_demand} ({gap_pct:.1f}%)\n"
+        f"  Customers:\n" + "\n".join(customer_lines)
     )
 
 
