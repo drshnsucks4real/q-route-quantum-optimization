@@ -13,23 +13,59 @@ Supports:
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Optional, List, Tuple
 import time
 
 from q_route.env import CVRPGenerator, CVRPInstance, validate_solution, Customer, Depot
+from q_route.cost import CostConfig, calculate_solution_cost, format_money
 from q_route.solvers import (
     RandomFeasibleSolver,
     NearestNeighborSolver,
     BruteForceSolver,
     ORToolsCVRPSolver,
+    QAOACVRPSolver,
 )
 
 
 # =============================================================================
 # Parser Construction
 # =============================================================================
+
+def parse_depot_coordinates(value: str) -> Tuple[float, float]:
+    """Parse a depot coordinate string in X,Y format."""
+    try:
+        parts = [part.strip() for part in value.split(",")]
+        if len(parts) != 2:
+            raise ValueError
+        x, y = float(parts[0]), float(parts[1])
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError
+        return x, y
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Expected depot coordinates in X,Y format, for example 0,0"
+        ) from exc
+
+
+def parse_customer_spec(value: str) -> Tuple[float, float, int]:
+    """Parse one customer in X,Y,DEMAND format."""
+    try:
+        parts = [part.strip() for part in value.split(",")]
+        if len(parts) != 3:
+            raise ValueError
+        x, y = float(parts[0]), float(parts[1])
+        demand = int(parts[2])
+        if not (math.isfinite(x) and math.isfinite(y)) or demand < 0:
+            raise ValueError
+        return x, y, demand
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "Expected customer as X,Y,DEMAND, for example 12.5,8,40"
+        ) from exc
+
 
 def build_parser() -> argparse.ArgumentParser:
     """Build and return the argument parser with all CLI options."""
@@ -92,12 +128,33 @@ def build_parser() -> argparse.ArgumentParser:
         default=42,
         help="Random seed for reproducibility (default: 42)",
     )
+    instance_group.add_argument(
+        "--name",
+        type=str,
+        default="custom_instance",
+        help="Name for a manually configured instance",
+    )
+    instance_group.add_argument(
+        "--depot",
+        type=parse_depot_coordinates,
+        metavar="X,Y",
+        default=None,
+        help="Depot coordinates, e.g. --depot 0,0",
+    )
+    instance_group.add_argument(
+        "--customer",
+        type=parse_customer_spec,
+        action="append",
+        default=None,
+        metavar="X,Y,DEMAND",
+        help="Add a customer; repeat for each customer, e.g. --customer 2,4,100",
+    )
 
     # Solver selection
     solver_group = parser.add_argument_group("Solver Selection")
     solver_group.add_argument(
         "--solver",
-        choices=["all", "random", "nn", "bruteforce", "ortools"],
+        choices=["all", "random", "nn", "bruteforce", "ortools", "qaoa"],
         default="all",
         help="Solver(s) to run (default: all)",
     )
@@ -107,6 +164,54 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="SECONDS",
         default=5,
         help="Timeout for OR-Tools solver in seconds (default: 5)",
+    )
+
+    solver_group.add_argument(
+        "--qaoa-reps",
+        type=int,
+        default=1,
+        help="QAOA circuit depth when --solver qaoa (default: 1)",
+    )
+    solver_group.add_argument(
+        "--qaoa-shots",
+        type=int,
+        default=1024,
+        help="QAOA measurement shots (default: 1024)",
+    )
+    solver_group.add_argument(
+        "--qaoa-maxiter",
+        type=int,
+        default=100,
+        help="QAOA optimizer iterations (default: 100)",
+    )
+    solver_group.add_argument(
+        "--qaoa-optimizer",
+        choices=["COBYLA", "SPSA"],
+        default="COBYLA",
+        help="QAOA classical optimizer (default: COBYLA)",
+    )
+
+    # Cost model
+    cost_group = parser.add_argument_group("Cost Calculation")
+    cost_group.add_argument(
+        "--cost-per-distance",
+        type=float,
+        default=None,
+        metavar="RATE",
+        help="Cost per distance unit travelled (e.g. INR per km)",
+    )
+    cost_group.add_argument(
+        "--fixed-vehicle-cost",
+        type=float,
+        default=None,
+        metavar="AMOUNT",
+        help="Fixed cost for each vehicle that is actually used",
+    )
+    cost_group.add_argument(
+        "--currency",
+        type=str,
+        default=None,
+        help="Currency label for estimated costs (default: INR)",
     )
 
     # Output options
@@ -130,7 +235,11 @@ def build_parser() -> argparse.ArgumentParser:
 # Interactive Helpers
 # =============================================================================
 
-def prompt_int(prompt_text: str, default: Optional[int] = None) -> int:
+def prompt_int(
+    prompt_text: str,
+    default: Optional[int] = None,
+    min_value: Optional[int] = None,
+) -> int:
     """Prompt user for an integer with optional default."""
     while True:
         try:
@@ -141,14 +250,22 @@ def prompt_int(prompt_text: str, default: Optional[int] = None) -> int:
             user_input = input(display).strip()
 
             if not user_input and default is not None:
-                return default
-
-            return int(user_input)
+                value = default
+            else:
+                value = int(user_input)
+            if min_value is not None and value < min_value:
+                print(f"  ❌ Value must be at least {min_value}.")
+                continue
+            return value
         except ValueError:
             print("  ❌ Invalid input. Please enter a valid integer.")
 
 
-def prompt_float(prompt_text: str, default: Optional[float] = None) -> float:
+def prompt_float(
+    prompt_text: str,
+    default: Optional[float] = None,
+    min_value: Optional[float] = None,
+) -> float:
     """Prompt user for a float with optional default."""
     while True:
         try:
@@ -159,9 +276,16 @@ def prompt_float(prompt_text: str, default: Optional[float] = None) -> float:
             user_input = input(display).strip()
 
             if not user_input and default is not None:
-                return default
-
-            return float(user_input)
+                value = float(default)
+            else:
+                value = float(user_input)
+            if not math.isfinite(value):
+                print("  ❌ Please enter a finite number.")
+                continue
+            if min_value is not None and value < min_value:
+                print(f"  ❌ Value must be at least {min_value}.")
+                continue
+            return value
         except ValueError:
             print("  ❌ Invalid input. Please enter a valid number.")
 
@@ -212,8 +336,8 @@ def interactive_instance() -> CVRPInstance:
 
     # Basic parameters
     print("\n📋 Basic Parameters:")
-    num_vehicles = prompt_int("  Number of vehicles", default=2)
-    vehicle_capacity = prompt_int("  Vehicle capacity", default=350)
+    num_vehicles = prompt_int("  Number of vehicles", default=2, min_value=1)
+    vehicle_capacity = prompt_int("  Capacity per vehicle", default=350, min_value=1)
 
     # Depot coordinates
     print("\n📍 Depot Coordinates (default: 0, 0):")
@@ -228,7 +352,7 @@ def interactive_instance() -> CVRPInstance:
 
     # Customer input method
     print("\n👥 Customer Input Method:")
-    method = prompt_choice("  Input method", ["manual", "random"], default="random")
+    method = prompt_choice("  Input method", ["manual", "random"], default="manual")
 
     customers = []
 
@@ -246,20 +370,18 @@ def interactive_instance() -> CVRPInstance:
                     raise ValueError("Expected 3 values: x, y, demand")
 
                 x, y, demand = float(parts[0]), float(parts[1]), int(parts[2])
+                if not (math.isfinite(x) and math.isfinite(y)) or demand < 0:
+                    raise ValueError("Coordinates must be finite and demand cannot be negative")
 
-                # Validate demand against capacity
                 if demand > vehicle_capacity:
-                    print(f"  ⚠️  Warning: Customer {customer_id} demand ({demand}) exceeds capacity ({vehicle_capacity})")
-                    if not prompt_yes_no("  Continue anyway?", default=False):
-                        continue
-
+                    print(f"  ⚠️  Customer {customer_id} demand ({demand}) exceeds capacity ({vehicle_capacity}).")
                 customers.append(Customer(id=customer_id, x=x, y=y, demand=demand))
                 customer_id += 1
             except (ValueError, IndexError) as e:
                 print(f"  ❌ Invalid format: {e}. Try again (format: x, y, demand)")
 
     else:  # random
-        n_customers = prompt_int("  Number of customers", default=10)
+        n_customers = prompt_int("  Number of customers", default=10, min_value=1)
         layout = prompt_choice("  Distribution", ["uniform", "clustered"], default="uniform")
         seed = prompt_int("  Random seed", default=42)
 
