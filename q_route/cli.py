@@ -132,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
     instance_group.add_argument(
         "--name",
         type=str,
-        default="custom_instance",
+        default=None,
         help="Name for a manually configured instance",
     )
     instance_group.add_argument(
