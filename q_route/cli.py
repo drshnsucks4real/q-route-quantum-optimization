@@ -567,6 +567,11 @@ def get_solvers_to_run(
                 "QAOA currently supports one vehicle only. Set --vehicles 1 "
                 "or select a classical solver for multi-vehicle CVRP."
             )
+        if instance.total_demand() > instance.vehicle_capacity:
+            raise ValueError(
+                "QAOA requires all selected customers to fit in the single "
+                "vehicle. Reduce customer demand or increase --capacity."
+            )
         from q_route.quantum.qaoa import QAOAConfig
         qaoa_config = qaoa_config or QAOAConfig()
         solvers["QAOA"] = QAOACVRPSolver(config=qaoa_config)
