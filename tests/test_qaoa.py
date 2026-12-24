@@ -107,3 +107,17 @@ def test_route_solver_rejects_samples_over_the_requested_capacity():
 
 def test_empty_qaoa_config_initial_point_is_optional():
     assert QAOAConfig(initial_point=None).initial_point is None
+
+
+def test_tiny_qiskit_aer_simulator_smoke():
+    pytest.importorskip("qiskit")
+    pytest.importorskip("qiskit_aer")
+    pytest.importorskip("scipy")
+    instance = tiny_instance()
+    builder = RouteQUBOBuilder(instance)
+    result = QAOASolver(
+        QAOAConfig(reps=1, shots=64, maxiter=3, seed=5, optimizer="COBYLA")
+    ).solve_route(builder, capacity=instance.vehicle_capacity)
+    assert result.total_samples == 64
+    assert result.metadata["feasibility_evaluated"] is True
+    assert 0.0 <= result.metadata["feasible_sample_rate"] <= 1.0
