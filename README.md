@@ -59,13 +59,16 @@ See `python -m q_route --help` for the available CLI options.
 ## Run QAOA
 
 ```python
-from q_route.env import CVRPGenerator
+from q_route.env import Customer, Depot, CVRPInstance
 from q_route.qubo.route_qubo import RouteQUBOBuilder
 from q_route.quantum.qaoa import QAOAConfig, QAOASolver
 
-instance = CVRPGenerator.from_original_baseline()
-# The current route QUBO handles a single vehicle; use a one-vehicle
-# sub-instance / capacity-feasible cluster for a production experiment.
+# Small one-vehicle example; both customers fit within capacity.
+instance = CVRPInstance(
+    name="tiny", depot=Depot(),
+    customers=[Customer(1, 1, 0, 2), Customer(2, 0, 2, 2)],
+    num_vehicles=1, vehicle_capacity=5,
+)
 builder = RouteQUBOBuilder(instance)
 solver = QAOASolver(QAOAConfig(reps=1, shots=1024, maxiter=80,
                               optimizer="COBYLA", seed=42))
