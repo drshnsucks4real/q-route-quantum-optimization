@@ -506,7 +506,12 @@ def load_or_generate_instance(args: argparse.Namespace) -> CVRPInstance:
 # Solver Management
 # =============================================================================
 
-def get_solvers_to_run(solver_choice: str, instance: CVRPInstance, ortools_timeout: int) -> dict:
+def get_solvers_to_run(
+    solver_choice: str,
+    instance: CVRPInstance,
+    ortools_timeout: int,
+    qaoa_config=None,
+) -> dict:
     """
     Determine which solvers to run based on user choice and instance size.
 
@@ -581,39 +586,64 @@ def format_instance_summary(instance: CVRPInstance) -> str:
     )
 
 
-def format_comparison_table(solutions: dict) -> str:
-    """Format solver comparison table."""
+def format_comparison_table(
+    solutions: dict,
+    instance: Optional[CVRPInstance] = None,
+    cost_config: Optional[CostConfig] = None,
+) -> str:
+    """Format solver comparison with optional estimated route cost."""
     lines = ["\n📈 Solver Comparison:"]
-    lines.append("┌────────────────────┬──────────┬──────────┬──────────┬─────────┐")
-    lines.append("│ Solver             │ Feasible │ Distance │ Time(ms) │ Gap(%)  │")
-    lines.append("├────────────────────┼──────────┼──────────┼──────────┼─────────┤")
+    lines.append(
+        "┌────────────────────┬──────────┬──────────┬────────────────┬──────────┬─────────┐"
+    )
+    lines.append(
+        "│ Solver             │ Feasible │ Distance │ Estimated Cost │ Time(ms) │ Gap(%)  │"
+    )
+    lines.append(
+        "├────────────────────┼──────────┼──────────┼────────────────┼──────────┼─────────┤"
+    )
 
-    best_distance = float("inf")
-    for solution in solutions.values():
-        if solution.is_feasible:
-            best_distance = min(best_distance, solution.total_distance)
+    best_distance = min(
+        (solution.total_distance for solution in solutions.values()
+         if solution.is_feasible),
+        default=float("inf"),
+    )
 
     for name, solution in solutions.items():
         feasible_str = "✓" if solution.is_feasible else "✗"
         distance_str = f"{solution.total_distance:.2f}" if solution.is_feasible else "—"
-
         if solution.is_feasible and best_distance < float("inf"):
-            gap_pct = ((solution.total_distance - best_distance) / best_distance * 100)
+            gap_pct = (
+                (solution.total_distance - best_distance) / best_distance * 100
+                if best_distance else 0.0
+            )
         else:
-            gap_pct = 0 if solution.is_feasible else float("nan")
-
+            gap_pct = float("nan")
         gap_str = f"{gap_pct:.1f}%" if solution.is_feasible else "—"
 
+        if solution.is_feasible and instance is not None and cost_config is not None:
+            cost = calculate_solution_cost(instance, solution, cost_config)
+            cost_str = format_money(cost["total_cost"], cost["currency"])
+        else:
+            cost_str = "—"
         lines.append(
-            f"│ {name:18} │ {feasible_str:8} │ {distance_str:8} │ {solution.runtime_ms:8.2f} │ {gap_str:7} │"
+            f"│ {name:18} │ {feasible_str:8} │ {distance_str:8} │ "
+            f"{cost_str:14} │ {solution.runtime_ms:8.2f} │ {gap_str:7} │"
         )
 
-    lines.append("└────────────────────┴──────────┴──────────┴──────────┴─────────┘")
+    lines.append(
+        "└────────────────────┴──────────┴──────────┴────────────────┴──────────┴─────────┘"
+    )
     return "\n".join(lines)
 
 
-def format_detailed_routes(instance: CVRPInstance, solution_dict: dict, verbose: bool = False) -> str:
-    """Format detailed routes for all feasible solutions."""
+def format_detailed_routes(
+    instance: CVRPInstance,
+    solution_dict: dict,
+    verbose: bool = False,
+    cost_config: Optional[CostConfig] = None,
+) -> str:
+    """Format detailed routes, including per-vehicle estimated costs."""
     lines = ["\n🚗 Detailed Routes:"]
 
     for name, solution in solution_dict.items():
@@ -627,15 +657,71 @@ def format_detailed_routes(instance: CVRPInstance, solution_dict: dict, verbose:
         lines.append(f"\n  {name}:")
         lines.append(f"    Total Distance: {solution.total_distance:.2f}")
         lines.append(f"    Runtime: {solution.runtime_ms:.2f} ms")
+        breakdown = (
+            calculate_solution_cost(instance, solution, cost_config)
+            if cost_config is not None else None
+        )
 
         for v_idx, (route, load) in enumerate(zip(solution.routes, solution.vehicle_loads)):
             if route:
                 route_str = " → ".join(map(str, [0] + route + [0]))
-                lines.append(f"    Vehicle {v_idx + 1}: {route_str} (load: {load}/{instance.vehicle_capacity})")
+                lines.append(
+                    f"    Vehicle {v_idx + 1}: {route_str} "
+                    f"(load: {load}/{instance.vehicle_capacity})"
+                )
             else:
                 lines.append(f"    Vehicle {v_idx + 1}: (empty)")
+            if breakdown is not None and v_idx < len(breakdown["vehicles"]):
+                vehicle_cost = breakdown["vehicles"][v_idx]
+                lines.append(
+                    f"      Distance: {vehicle_cost['distance']:.2f} | "
+                    f"Distance cost: {format_money(vehicle_cost['distance_cost'], breakdown['currency'])} | "
+                    f"Fixed cost: {format_money(vehicle_cost['fixed_cost'], breakdown['currency'])} | "
+                    f"Total: {format_money(vehicle_cost['total_cost'], breakdown['currency'])}"
+                )
+
+        if breakdown is not None:
+            lines.append(
+                f"    Estimated total cost: "
+                f"{format_money(breakdown['total_cost'], breakdown['currency'])} "
+                f"({breakdown['active_vehicles']} active vehicles)"
+            )
 
     return "\n".join(lines)
+
+
+# =============================================================================
+# Cost Configuration
+# =============================================================================
+
+def build_cost_config(args: argparse.Namespace) -> CostConfig:
+    """Create the estimate model from flags or interactive prompts."""
+    interactive = bool(getattr(args, "interactive", False))
+    rate = getattr(args, "cost_per_distance", None)
+    fixed = getattr(args, "fixed_vehicle_cost", None)
+    currency = getattr(args, "currency", None)
+
+    if rate is None:
+        rate = (
+            prompt_float("  Cost per distance unit (e.g. INR/km)", 1.0, min_value=0.0)
+            if interactive else 1.0
+        )
+    if fixed is None:
+        fixed = (
+            prompt_float("  Fixed cost per used vehicle", 0.0, min_value=0.0)
+            if interactive else 0.0
+        )
+    if currency is None:
+        if interactive:
+            currency = input("  Currency code [INR]: ").strip() or "INR"
+        else:
+            currency = "INR"
+
+    return CostConfig(
+        cost_per_distance=float(rate),
+        fixed_vehicle_cost=float(fixed),
+        currency=currency.strip(),
+    )
 
 
 # =============================================================================
@@ -656,9 +742,36 @@ def run_cli(args: argparse.Namespace) -> None:
     # Print instance summary
     print(format_instance_summary(instance))
 
+    solver_choice = args.solver
+    if getattr(args, "interactive", False):
+        solver_choice = prompt_choice(
+            "  Select solver",
+            ["all", "random", "nn", "bruteforce", "ortools", "qaoa"],
+            default=solver_choice,
+        )
+
+    cost_config = build_cost_config(args)
+    print(
+        "\n💰 Cost model: distance × "
+        f"{format_money(cost_config.cost_per_distance, cost_config.currency)} "
+        "+ fixed charge × active vehicles "
+        f"({format_money(cost_config.fixed_vehicle_cost, cost_config.currency)} each)"
+    )
+
+    from q_route.quantum.qaoa import QAOAConfig
+    qaoa_config = QAOAConfig(
+        reps=getattr(args, "qaoa_reps", 1),
+        shots=getattr(args, "qaoa_shots", 1024),
+        maxiter=getattr(args, "qaoa_maxiter", 100),
+        optimizer=getattr(args, "qaoa_optimizer", "COBYLA"),
+        seed=getattr(args, "seed", 42),
+    )
+
     # Get solvers and run
-    print(f"\n🔧 Solver Configuration: {args.solver}")
-    solvers = get_solvers_to_run(args.solver, instance, args.ortools_timeout)
+    print(f"\n🔧 Solver Configuration: {solver_choice}")
+    solvers = get_solvers_to_run(
+        solver_choice, instance, args.ortools_timeout, qaoa_config=qaoa_config
+    )
 
     if not solvers:
         print("❌ No solvers selected or available.")
@@ -678,10 +791,12 @@ def run_cli(args: argparse.Namespace) -> None:
             print(f"❌ {str(e)}")
 
     # Print results
-    print(format_comparison_table(solutions))
+    print(format_comparison_table(solutions, instance, cost_config))
 
     if args.verbose:
-        print(format_detailed_routes(instance, solutions, verbose=True))
+        print(format_detailed_routes(
+            instance, solutions, verbose=True, cost_config=cost_config
+        ))
 
     # Summary
     feasible_count = sum(1 for s in solutions.values() if s.is_feasible)
