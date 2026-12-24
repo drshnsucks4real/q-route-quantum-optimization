@@ -196,9 +196,8 @@ def ising_to_pauli_terms(
     """
     Convert Ising coefficients to Qiskit-2.x-style Pauli term tuples.
 
-    Convention: ``pauli_string[i]`` is the operator on qubit ``i``
-    (``'I'``, ``'Z'``). The identity term is ``'I' * n_qubits`` carrying the
-    constant offset. These tuples are directly consumable by
+    Qiskit label convention: qubit 0 is the rightmost character. The identity
+    term is ``'I' * n_qubits`` carrying the constant offset. These tuples are directly consumable by
     ``SparsePauliOp.from_list(pauli_terms)`` once Qiskit is available.
 
     Args:
@@ -220,7 +219,7 @@ def ising_to_pauli_terms(
         if abs(coeff) <= 1e-15:
             continue
         pauli = ["I"] * n_qubits
-        pauli[i] = "Z"
+        pauli[n_qubits - 1 - i] = "Z"
         terms.append(("".join(pauli), float(coeff)))
 
     for (i, j), coeff in J.items():
