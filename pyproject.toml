@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "q-route-quantum-optimization"
+version = "0.1.0"
+description = "Classical and QAOA-based experiments for capacitated vehicle routing"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+classical = ["ortools>=9.8"]
+quantum = ["qiskit>=2.0", "qiskit-aer>=0.15", "scipy>=1.10"]
+dev = ["pytest>=7.4", "ruff>=0.5"]
+
+[project.scripts]
+q-route = "q_route.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["q_route*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
