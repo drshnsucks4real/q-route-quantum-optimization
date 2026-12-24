@@ -63,10 +63,10 @@ def test_diagonal_qubo_term_is_reduced_to_linear_term():
 
 
 def test_pauli_labels_follow_qiskit_rightmost_qubit_zero_convention():
-    terms = ising_to_pauli_terms(2, {0: 1.0, 1: 2.0}, {(0, 1): 3.0}, 0.0)
-    assert ("IZ", 1.0) in terms
-    assert ("ZI", 2.0) in terms
-    assert ("ZZ", 3.0) in terms
+    terms = ising_to_pauli_terms(3, {0: 1.0, 1: 2.0}, {(0, 1): 3.0}, 0.0)
+    assert ("IIZ", 1.0) in terms
+    assert ("IZI", 2.0) in terms
+    assert ("IZZ", 3.0) in terms
 
 
 def test_qaoa_config_validation():
