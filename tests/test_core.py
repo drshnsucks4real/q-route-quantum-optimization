@@ -53,6 +53,15 @@ def test_route_qubo_uses_converter_key_convention_and_offset():
     assert any(isinstance(key[0], tuple) for key in Q)
 
 
+def test_diagonal_qubo_term_is_reduced_to_linear_term():
+    Q = {("x",): 1.5, (("x",), ("x",)): 2.0}
+    h, J, constant = qubo_to_ising(Q)
+    for x in (0, 1):
+        z = 1 - 2*x
+        ising_energy = constant + h[0]*z
+        assert ising_energy == pytest.approx(qubo_energy(Q, 0.0, {("x",): x}))
+
+
 def test_pauli_labels_follow_qiskit_rightmost_qubit_zero_convention():
     terms = ising_to_pauli_terms(2, {0: 1.0, 1: 2.0}, {(0, 1): 3.0}, 0.0)
     assert ("IZ", 1.0) in terms
