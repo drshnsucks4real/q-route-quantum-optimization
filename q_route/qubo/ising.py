@@ -114,8 +114,11 @@ def qubo_to_ising(
             j = var_to_idx[vj]
             if i == j:
                 # x_i^2 = x_i: fold diagonal quadratic into linear term
-                h[i] = h.get(i, 0.0) - 0.25 * coeff
-                ising_offset += 0.25 * coeff
+                # x_i^2 = x_i for binary variables, so use the linear
+                # substitution coefficient (-1/2, +1/2), not the
+                # off-diagonal product coefficient (-1/4, +1/4).
+                h[i] = h.get(i, 0.0) - 0.5 * coeff
+                ising_offset += 0.5 * coeff
                 continue
             a, b = (i, j) if i < j else (j, i)
             J[(a, b)] = J.get((a, b), 0.0) + 0.25 * coeff
