@@ -121,3 +121,25 @@ def test_tiny_qiskit_aer_simulator_smoke():
     assert result.total_samples == 64
     assert result.metadata["feasibility_evaluated"] is True
     assert 0.0 <= result.metadata["feasible_sample_rate"] <= 1.0
+
+
+def test_route_solver_supports_customer_subset_of_multi_vehicle_instance():
+    instance = CVRPInstance(
+        name="two-vehicle-subproblem", depot=Depot(),
+        customers=[
+            Customer(1, 1, 0, 2),
+            Customer(2, 0, 2, 2),
+            Customer(3, 3, 3, 2),
+        ],
+        num_vehicles=2, vehicle_capacity=5,
+    )
+    builder = RouteQUBOBuilder(instance, single_vehicle_customers=[1, 2])
+    solver = QAOASolver()
+    solver.solve_qubo = lambda Q, offset: QAOAResult(
+        counts={"1001": 4, "0000": 4}, total_samples=8
+    )
+
+    result = solver.solve_route(builder)
+    assert result.metadata["feasible_route"] == [1, 2]
+    assert result.metadata["route_customer_ids"] == [1, 2]
+    assert result.valid_samples == 4
