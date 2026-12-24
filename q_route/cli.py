@@ -442,22 +442,51 @@ def load_or_generate_instance(args: argparse.Namespace) -> CVRPInstance:
         print(f"  ✅ Loaded: {instance.name} ({instance.n_customers} customers, {instance.num_vehicles} vehicles)")
 
         # Apply overrides
-        if args.vehicles or args.capacity:
+        if args.vehicles is not None or args.capacity is not None:
             old_vehicles = instance.num_vehicles
             old_capacity = instance.vehicle_capacity
-            if args.vehicles:
+            if args.vehicles is not None:
+                if args.vehicles < 1:
+                    raise ValueError("--vehicles must be at least 1")
                 instance.num_vehicles = args.vehicles
-            if args.capacity:
+            if args.capacity is not None:
+                if args.capacity < 1:
+                    raise ValueError("--capacity must be at least 1")
                 instance.vehicle_capacity = args.capacity
             print(f"  🔄 Overrides applied: vehicles {old_vehicles}→{instance.num_vehicles}, "
                   f"capacity {old_capacity}→{instance.vehicle_capacity}")
 
         return instance
 
-    elif args.random:
+    elif getattr(args, "customer", None):
+        vehicles = args.vehicles if args.vehicles is not None else 2
+        capacity = args.capacity if args.capacity is not None else 350
+        if vehicles < 1 or capacity < 1:
+            raise ValueError("--vehicles and --capacity must be positive")
+        depot_x, depot_y = getattr(args, "depot", None) or (0.0, 0.0)
+        customers = [
+            Customer(id=index, x=x, y=y, demand=demand)
+            for index, (x, y, demand) in enumerate(args.customer, start=1)
+        ]
+        instance = CVRPInstance(
+            name=getattr(args, "name", None) or "custom_instance",
+            depot=Depot(x=depot_x, y=depot_y),
+            customers=customers,
+            num_vehicles=vehicles,
+            vehicle_capacity=capacity,
+            seed=args.seed,
+        )
+        print(f"\n🧭 Custom instance created: {instance.n_customers} customers")
+        return instance
+
+    elif args.random is not None:
+        if args.random < 1:
+            raise ValueError("--random must be at least 1")
         print(f"\n🎲 Generating random instance: {args.random} customers")
-        vehicles = args.vehicles or 2
-        capacity = args.capacity or 350
+        vehicles = args.vehicles if args.vehicles is not None else 2
+        capacity = args.capacity if args.capacity is not None else 350
+        if vehicles < 1 or capacity < 1:
+            raise ValueError("--vehicles and --capacity must be positive")
         instance = CVRPGenerator.generate_random(
             n_customers=args.random,
             num_vehicles=vehicles,
@@ -515,8 +544,17 @@ def get_solvers_to_run(solver_choice: str, instance: CVRPInstance, ortools_timeo
         try:
             solvers["ORTools"] = ORToolsCVRPSolver(time_limit_ms=ortools_timeout * 1000)
         except ImportError:
-            print("❌ ORTools not available. Install with: pip install ortools")
+            print("❌ ORTools not available. Install with: pip install '.[classical]'")
             sys.exit(1)
+    elif solver_choice == "qaoa":
+        if instance.num_vehicles != 1:
+            raise ValueError(
+                "QAOA currently supports one vehicle only. Set --vehicles 1 "
+                "or select a classical solver for multi-vehicle CVRP."
+            )
+        from q_route.quantum.qaoa import QAOAConfig
+        qaoa_config = qaoa_config or QAOAConfig()
+        solvers["QAOA"] = QAOACVRPSolver(config=qaoa_config)
 
     return solvers
 
