@@ -49,7 +49,8 @@ def test_route_qubo_uses_converter_key_convention_and_offset():
     h, J, ising_offset = qubo_to_ising(Q, offset)
     assert len(h) == 4
     assert isinstance(ising_offset, float)
-    assert all(not isinstance(key[0], tuple) for key in Q if len(key) == 2)
+    assert (0, 0) in Q
+    assert any(isinstance(key[0], tuple) for key in Q)
 
 
 def test_qaoa_config_validation():
