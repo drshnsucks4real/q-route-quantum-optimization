@@ -78,6 +78,14 @@ print("Feasible route:", result.metadata["feasible_route"])
 print("Feasible sample rate:", result.metadata["feasible_sample_rate"])
 ```
 
+Or run the ready-made demo from the repository root:
+
+```bash
+python examples/run_qaoa.py
+```
+
+Options include `--reps`, `--shots`, `--maxiter`, and `--optimizer SPSA`.
+
 ## Tests
 
 ```bash
