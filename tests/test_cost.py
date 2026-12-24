@@ -32,7 +32,7 @@ def test_cost_breakdown_uses_distance_rate_and_active_vehicle_fee():
     assert breakdown["total_cost"] == pytest.approx(235.0)
     assert breakdown["active_vehicles"] == 2
     assert [row["total_cost"] for row in breakdown["vehicles"]] == pytest.approx(
-        [112.5, 105.0, 0.0]
+        [125.0, 110.0, 0.0]
     )
 
 
