@@ -226,8 +226,8 @@ def ising_to_pauli_terms(
         if abs(coeff) <= 1e-15:
             continue
         pauli = ["I"] * n_qubits
-        pauli[i] = "Z"
-        pauli[j] = "Z"
+        pauli[n_qubits - 1 - i] = "Z"
+        pauli[n_qubits - 1 - j] = "Z"
         terms.append(("".join(pauli), float(coeff)))
 
     return terms
