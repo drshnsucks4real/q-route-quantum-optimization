@@ -457,6 +457,16 @@ def load_or_generate_instance(args: argparse.Namespace) -> CVRPInstance:
             print(f"  🔄 Overrides applied: vehicles {old_vehicles}→{instance.num_vehicles}, "
                   f"capacity {old_capacity}→{instance.vehicle_capacity}")
 
+        if getattr(args, "depot", None) is not None:
+            depot_x, depot_y = args.depot
+            instance = CVRPInstance(
+                name=instance.name,
+                depot=Depot(x=depot_x, y=depot_y),
+                customers=instance.customers,
+                num_vehicles=instance.num_vehicles,
+                vehicle_capacity=instance.vehicle_capacity,
+                seed=instance.seed,
+            )
         return instance
 
     elif getattr(args, "customer", None):
@@ -833,9 +843,20 @@ def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
 
-    # If no arguments, default to interactive mode
-    if len(sys.argv) == 1 or (not args.file and not args.random and not args.interactive):
+    # No instance mode means interactive setup. An explicit customer list is
+    # already a complete non-interactive instance definition.
+    if len(sys.argv) == 1 or (
+        args.file is None
+        and args.random is None
+        and not args.customer
+        and not args.interactive
+    ):
         args.interactive = True
+
+    if args.file and (args.random is not None or args.customer):
+        parser.error("--file cannot be combined with --random or --customer")
+    if args.random is not None and args.customer:
+        parser.error("--random cannot be combined with --customer")
 
     try:
         run_cli(args)
