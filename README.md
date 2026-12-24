@@ -86,6 +86,19 @@ python examples/run_qaoa.py
 
 Options include `--reps`, `--shots`, `--maxiter`, and `--optimizer SPSA`.
 
+## Command-line interface and cost estimation
+
+Run `python -m q_route` for the interactive builder, or use repeated `--customer X,Y,DEMAND` options to configure customer locations and demand directly. The CLI supports depot coordinates, fleet size, per-vehicle capacity, solver selection, and route-cost rates.
+
+Estimated cost is calculated as:
+
+```text
+(total distance × cost per distance unit)
++ (active vehicles × fixed cost per vehicle)
+```
+
+See [the CLI guide](docs/CLI_GUIDE.md) for interactive and command-line examples, including the QAOA option and cost configuration.
+
 ## Tests
 
 ```bash
